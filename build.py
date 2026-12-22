@@ -146,8 +146,9 @@ def main():
     )
     (ROOT / "docs").mkdir(exist_ok=True)
     (ROOT / "data.json").write_text(json.dumps(data))
-    tpl = (ROOT / "template.html").read_text()
-    (ROOT / "docs" / "index.html").write_text(tpl.replace("__DATA__", json.dumps(data)))
+    sys.path.insert(0, str(ROOT))
+    from render import render
+    (ROOT / "docs" / "index.html").write_text(render(data))
     print(f"OK GW{gw}, deadline {nxt['deadline_time']}, {len(out)} pemain dianalisa")
 
 
