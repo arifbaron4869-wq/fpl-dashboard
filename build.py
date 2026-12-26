@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tarik data FPL resmi, analisa pemain, hasilkan docs/index.html (statis).
 Pakai: python3 build.py [--team-id 12345]  (atau isi config.json)"""
-import json, sys, time, argparse, statistics, urllib.request
+import json, math, sys, time, argparse, statistics, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,9 +48,37 @@ def main():
     upcoming = {t: [] for t in teams}
     for f in fx:
         if f["event"] and gw <= f["event"] < gw + horizon:
-            upcoming[f["team_h"]].append((f["event"], teams[f["team_a"]]["short_name"], f["team_h_difficulty"], True))
-            upcoming[f["team_a"]].append((f["event"], teams[f["team_h"]]["short_name"], f["team_a_difficulty"], False))
+            upcoming[f["team_h"]].append((f["event"], teams[f["team_a"]]["short_name"], f["team_h_difficulty"], True, f["team_a"]))
+            upcoming[f["team_a"]].append((f["event"], teams[f["team_h"]]["short_name"], f["team_a_difficulty"], False, f["team_h"]))
     nextgw_cnt = {t: sum(1 for x in v if x[0] == gw) for t, v in upcoming.items()}
+
+    # Kekuatan tim dari data nyata: gol & xG (serang), gol kebobolan & xGC (bertahan)
+    gf = {t: 0 for t in teams}; ga = {t: 0 for t in teams}; gp = {t: 0 for t in teams}
+    for f_ in fx:
+        if f_["finished"] and f_["team_h_score"] is not None:
+            for me, op, a_, b_ in ((f_["team_h"], f_["team_a"], f_["team_h_score"], f_["team_a_score"]), (f_["team_a"], f_["team_h"], f_["team_a_score"], f_["team_h_score"])):
+                gf[me] += a_; ga[me] += b_; gp[me] += 1
+    xg = {t: 0.0 for t in teams}; xgc = {t: 0.0 for t in teams}
+    for e_ in b["elements"]:
+        xg[e_["team"]] += float(e_["expected_goals"] or 0)
+        xgc[e_["team"]] = max(xgc[e_["team"]], float(e_["expected_goals_conceded"] or 0))
+    att = {t: (0.5 * gf[t] + 0.5 * xg[t]) / max(gp[t], 1) for t in teams}
+    dfn = {t: (0.5 * ga[t] + 0.5 * xgc[t]) / max(gp[t], 1) for t in teams}  # makin besar = makin bocor
+    avg_att = statistics.mean(att.values()); avg_def = statistics.mean(dfn.values())
+    att_r = {t: att[t] / avg_att for t in teams}; def_r = {t: dfn[t] / avg_def for t in teams}
+    league_cs = math.exp(-avg_att)
+
+    def matchup(pos_type, me, opp, home):
+        """Pengali hasil poin vs rata-rata liga untuk pertandingan ini."""
+        ha = 1.12 if home else 0.88  # keunggulan kandang
+        ovr = teams[opp]["strength_overall_away" if home else "strength_overall_home"]
+        if pos_type >= 3:  # MID/FWD: kekuatan serang kita vs kebocoran lawan
+            m = (att_r[me] ** 0.4) * (def_r[opp] ** 0.8) * ha
+            m *= 1 - 0.04 * (ovr - 3)
+        else:  # GKP/DEF: peluang clean sheet
+            xga = avg_att * att_r[opp] * def_r[me] * (1 / ha)
+            m = 0.6 + 0.4 * math.exp(-xga) / league_cs
+        return min(max(m, 0.55), 1.6)
 
     els = [e for e in b["elements"] if e["minutes"] > 0 or e["status"] == "a"]
     els = [e for e in els if e["minutes"] >= 90]
@@ -65,7 +93,8 @@ def main():
         t = e["team"]
         fl = upcoming[t]
         avg_fdr = statistics.mean([x[2] for x in fl]) if fl else 3
-        fix_score = (3 - avg_fdr) / 1.0 + 0.4 * (nextgw_cnt[t] - 1)  # DGW bonus, BGW penalti
+        mus = [matchup(e["element_type"], t, x[4], x[3]) for x in fl]
+        fix_score = (statistics.mean(mus) - 1) * 4 + 0.4 * (nextgw_cnt[t] - 1) if mus else -1  # DGW bonus, BGW penalti
         # keandalan menit
         mins_rel = min(e["minutes"] / (max(cur["id"] if cur else 1, 1) * 90), 1)
         chance = e["chance_of_playing_next_round"]
@@ -75,10 +104,14 @@ def main():
         raw = 0.30 * form[i] + 0.20 * ppg[i] + 0.25 * xgi[i] + 0.10 * ict[i] + 0.25 * fix_score * 1.0
         score = (raw + 1.0 * (mins_rel - 0.6)) * avail
         # expected poin kasar GW depan (utk captain)
-        xp = f(e, "ep_next") * (0.5 + 0.5 * avail) * (1 + 0.04 * (3 - (statistics.mean([x[2] for x in fl if x[0] == gw]) if nextgw_cnt[t] else 3)))
+        base = 0.5 * f(e, "points_per_game") + 0.3 * f(e, "form") + 0.2 * f(e, "ep_next")
+        gw_mus = [matchup(e["element_type"], t, x[4], x[3]) for x in fl if x[0] == gw]
+        xp = base * sum(gw_mus) * (0.5 + 0.5 * avail)
+        opp_next = ", ".join(f"{x[1]}({'H' if x[3] else 'A'}) x{matchup(e['element_type'], t, x[4], x[3]):.2f}" for x in fl if x[0] == gw)
         price = e["now_cost"] / 10
         own = f(e, "selected_by_percent")
         notes = []
+        if opp_next: notes.append(f"GW{gw}: {opp_next}")
         if f(e, "form") >= 6: notes.append(f"form panas ({e['form']})")
         if avg_fdr <= 2.6: notes.append(f"jadwal {horizon} GW mudah (FDR {avg_fdr:.1f})")
         elif avg_fdr >= 3.6: notes.append(f"jadwal berat (FDR {avg_fdr:.1f})")
@@ -134,7 +167,7 @@ def main():
             sugg.sort(key=lambda x: -x["gain"])
             mine = dict(name=en["name"], manager=f"{en['player_first_name']} {en['player_last_name']}", rank=en["summary_overall_rank"],
                         points=en["summary_overall_points"], bank=bank, squad=sq, sugg=sugg,
-                        captain_pick=max([s for s in sq if s["starter"]], key=lambda x: x["xp"])["name"])
+                        captain_pick=max([s for s in sq if s["starter"] and s["pos"] in ("MID", "FWD")], key=lambda x: x["xp"])["name"])
         except Exception as ex:
             mine = dict(error=str(ex))
 
