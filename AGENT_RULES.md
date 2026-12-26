@@ -10,3 +10,12 @@ Situs: https://arifbaron4869-wq.github.io/fpl-dashboard/
 6. Kirim SATU ringkasan singkat (Indonesia): captain, transfer, chip, peringatan cedera. Jangan kirim notifikasi lain.
 7. Jadwalkan run berikutnya: create_trigger one_off, fire_time = (deadline GW berikutnya - 3 jam), prompt yang sama dengan membaca file ini. Hanya satu trigger aktif pada satu waktu. Jika tidak ada GW lagi (akhir musim), berhenti.
 Catatan: GitHub Actions hanya manual (workflow_dispatch); tidak ada scheduler harian.
+
+# Prosedur REVIEW (setelah tiap GW selesai)
+Jadwal: one_off, ~12-14 jam setelah kickoff laga TERAKHIR GW tersebut (poin & bonus sudah final). Cek `events[].finished`/`data_checked` di bootstrap-static; jika belum, tunggu/jadwalkan ulang +3 jam.
+1. Tarik `entry/7570300/` , `entry/7570300/event/{GW}/picks/` (picks, auto-subs, chip aktif, transfer & biaya, `entry_history`: points, rank, overall rank, bank, value) dan `event/{GW}/live/` untuk poin tiap pemain.
+2. Hitung: total poin GW vs rata-rata GW (`events[].average_entry_score`) dan top (`highest_score`); poin captain (dan kalau captain lain apa yang terbaik di skuad / seandainya VC, selisihnya); poin bench yang terbuang; transfer masuk/keluar dan dampaknya (+/- poin vs pemain yg dijual, minus biaya transfer); perubahan rank.
+3. Evaluasi keputusan vs rekomendasi sebelumnya (captain dan transfer yang disarankan model/riset: benar atau salah, kenapa). Catat pelajaran untuk kalibrasi model (mis. pengali lawan, form vs fixture).
+4. Tampilkan hasil di dashboard: tulis review.json (list per GW) dan render bagian 'Review GW' (tambahkan ke render.py bila belum ada), build, commit, push.
+5. Kirim SATU ringkasan singkat Indonesia (poin, rank, captain, bench, keputusan terbaik/terburuk, 1-2 pelajaran). Jangan kirim notifikasi lain.
+6. Jadwalkan review GW berikutnya (one_off) dan pastikan jadwal 'update pra-deadline' tetap ada. Dua jenis jadwal berjalan bergantian: pra-deadline (rekomendasi) dan pasca-GW (review).
