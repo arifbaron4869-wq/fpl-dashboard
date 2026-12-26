@@ -42,6 +42,18 @@ BASE = [("Pemain", lambda p: f'<b>{e(p["name"])}</b> <span class="mu">{p["team"]
         ("Fixture", fx), ("Analisa", tags)]
 
 
+def news_html():
+    import json
+    from pathlib import Path
+    f = Path(__file__).parent / "news.json"
+    if not f.exists():
+        return ""
+    n = json.loads(f.read_text())
+    ul = lambda xs: "<ul>" + "".join(f"<li>{e(x)}</li>" for x in xs) + "</ul>"
+    return (f'<h2 id="berita">Berita &amp; konsensus ahli</h2><p class="mu">Dikumpulkan manual: {e(n["updated"])}. Tidak ikut update otomatis.</p>'
+            f'<h3>Konsensus</h3>{ul(n["konsensus"])}<h3>Team news</h3>{ul(n["berita"])}<p class="mu">Sumber: {e(", ".join(n["sumber"]))}</p>')
+
+
 def render(D):
     P = D["players"]
     ok = [p for p in P if p["avail"] >= .75]
@@ -51,12 +63,13 @@ def render(D):
     gen = (datetime.fromisoformat(D["generated"]) + timedelta(hours=7)).strftime("%d %b %H:%M WIB")
     s = [f'<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FPL Dashboard</title><style>{CSS}</style></head><body>',
          f'<header><h1>⚽ FPL Dashboard</h1><small>GW{D["gw"]} • Deadline {wib} • Data: {gen}</small></header>',
-         '<nav>' + "".join(f'<a href="#{i}">{t}</a>' for i, t in [("ringkas", "Ringkasan"), ("captain", "Captain"), ("transfer", "Transfer In"), ("diff", "Differential"), ("harga", "Harga"), ("tim", "Tim Saya"), ("semua", "Semua")]) + '</nav><main>']
+         '<nav>' + "".join(f'<a href="#{i}">{t}</a>' for i, t in [("ringkas", "Ringkasan"), ("berita", "Berita"), ("captain", "Captain"), ("transfer", "Transfer In"), ("diff", "Differential"), ("harga", "Harga"), ("tim", "Tim Saya"), ("semua", "Semua")]) + '</nav><main>']
     s.append(f'<h2 id="ringkas">Top pick per posisi ({D["horizon"]} GW ke depan)</h2><div class="cards">')
     for pos in ("GKP", "DEF", "MID", "FWD"):
         s.append(f'<div class="card"><h3>{pos}</h3>' + "".join(f'<div><b>{e(p["name"])}</b> <span class="mu">{p["team"]} £{p["price"]}</span> <span class="up">{p["score"]}</span></div>' for p in top(pos, 4)) + '</div>')
     s.append('</div><p class="mu">Skor = form 30% + poin/game 20% + xGI/90 25% + ICT 10% + jadwal 25%, disesuaikan menit &amp; kebugaran. Bukan jaminan; cek konferensi pers sebelum deadline.</p>')
     cap = sorted([p for p in ok if p["pos"] in ("MID", "FWD")], key=lambda p: -p["xp"])[:12]
+    s.append(news_html())
     s.append('<h2 id="captain">Kandidat Captain</h2><p class="mu">xP = poin dasar (ppg, form, ep) × pengali lawan (kekuatan serang kita vs kebocoran lawan, kandang/tandang, kekuatan umum lawan). x&gt;1 = lawan menguntungkan, x&lt;1 = lawan menyulitkan.</p>' + table(cap, [("Pemain", BASE[0][1]), ("xP", lambda p: p["xp"]), ("Form", lambda p: p["form"]), ("Own%", lambda p: p["own"]), ("Fixture", fx), ("Catatan", tags)]))
     s.append('<h2 id="transfer">Transfer In</h2>' + "".join(f"<h3>{pos}</h3>" + table(top(pos, 6), BASE) for pos in ("GKP", "DEF", "MID", "FWD")))
     s.append('<h2 id="diff">Differential (own &lt; 8%)</h2>' + table([p for p in ok if p["own"] < 8][:20], BASE))
