@@ -11,6 +11,16 @@ POS = {1: "GKP", 2: "DEF", 3: "MID", 4: "FWD"}
 
 
 def get(path):
+    candidates = [
+        ROOT / "bootstrap-static.json" if "bootstrap-static" in path else None,
+        ROOT / "fixtures.json" if "fixtures" in path else None,
+        ROOT / "entry.json" if path.startswith("entry/") and "picks" not in path else None,
+        ROOT / "picks.json" if "picks" in path else None,
+    ]
+    for c in candidates:
+        if c and c.exists():
+            return json.loads(c.read_text())
+
     req = urllib.request.Request(API + path, headers={"User-Agent": "Mozilla/5.0"})
     for i in range(3):
         try:

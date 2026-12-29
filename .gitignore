@@ -1,2 +1,6 @@
 update.log
 __pycache__/
+bootstrap-static.json
+fixtures.json
+entry.json
+picks.json
